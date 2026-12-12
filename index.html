@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Etanol ou Gasolina?</title>
+  <meta name="theme-color" content="#24313c">
+  <meta name="description" content="Decide entre etanol e gasolina com o rendimento real do seu carro.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="topo-carro" id="nome-veiculo">Meu carro</div>
+    <button class="topo-sync" id="sync-status" type="button" data-ir="config" aria-label="Estado da planilha">
+      <span class="sync-ponto" aria-hidden="true"></span><span class="sync-texto"></span>
+    </button>
+    <button class="topo-config" type="button" data-ir="config" aria-label="Configurações">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.5 7.5 0 0 0 0 2l-2 1.6 2 3.4 2.4-1c.5.4 1.1.7 1.7 1l.4 2.5h4l.4-2.5c.6-.3 1.2-.6 1.7-1l2.4 1 2-3.4-2-1.6zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>
+    </button>
+  </header>
+
+  <main id="app">
+    <section class="tela" id="tela-posto" aria-label="Posto"></section>
+    <section class="tela" id="tela-trecho" aria-label="Registrar trecho" hidden></section>
+    <section class="tela" id="tela-abastecer" aria-label="Registrar abastecimento" hidden></section>
+    <section class="tela" id="tela-historico" aria-label="Histórico" hidden></section>
+    <section class="tela" id="tela-numeros" aria-label="Números" hidden></section>
+    <section class="tela" id="tela-config" aria-label="Configurações" hidden></section>
+  </main>
+
+  <nav class="navegacao" aria-label="Telas">
+    <button type="button" data-ir="posto">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M4 21h12M8 8h4M15 10h2a1.5 1.5 0 0 1 1.5 1.5V17a1.5 1.5 0 0 0 3 0V8l-3-3"/></svg>
+      <span>Posto</span>
+    </button>
+    <button type="button" data-ir="trecho">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 21 11 3M16 21 13 3M12 7v2M12 13v2M12 18v1"/></svg>
+      <span>Trecho</span>
+    </button>
+    <button type="button" data-ir="abastecer">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3s-6 7-6 11a6 6 0 0 0 12 0c0-4-6-11-6-11z"/></svg>
+      <span>Abastecer</span>
+    </button>
+    <button type="button" data-ir="historico">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>
+      <span>Histórico</span>
+    </button>
+    <button type="button" data-ir="numeros">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>
+      <span>Números</span>
+    </button>
+  </nav>
+
+  <div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+
+  <script src="js/calc.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/sync.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
