@@ -51,7 +51,6 @@
   function trechosOrdenados() {
     return Store.ativos('Trechos').slice().sort(function (a, b) { return Calc.parseData(b.data) - Calc.parseData(a.data); });
   }
-  function rotasAtivas() { return Store.ativos('Rotas'); }
 
   /* ---------------- navegação ---------------- */
   var TELAS = ['posto', 'trecho', 'historico', 'numeros', 'config'];
@@ -211,7 +210,6 @@
     var ultimo = trechosOrdenados()[0];
     var comb = t ? t.combustivel : (ultimo ? ultimo.combustivel : '');
     var tipo = t ? t.tipo : (ultimo ? (ultimo.tipo === 'Estrada' ? 'Cidade' : 'Estrada') : 'Estrada');
-    var rota = t ? t.rota : e.config.rotaPadrao;
     var tela = $('#tela-trecho');
 
     tela.innerHTML =
@@ -226,11 +224,6 @@
         '<div class="segmentos" role="radiogroup" aria-label="Tipo de uso">' +
           seg('tipo', 'Estrada', 'Estrada', tipo) + seg('tipo', 'Cidade', 'Cidade', tipo) +
         '</div>' +
-        '<label class="campo" id="campo-rota"><span>Rota</span><select name="rota">' +
-          '<option value="">Sem rota definida</option>' +
-          rotasAtivas().map(function (r) { return '<option' + (r.nome === rota ? ' selected' : '') + '>' + esc(r.nome) + '</option>'; }).join('') +
-          (rota && !rotasAtivas().some(function (r) { return r.nome === rota; }) ? '<option selected>' + esc(rota) + '</option>' : '') +
-        '</select></label>' +
         '<div class="duas">' +
           '<label class="campo"><span>km do trip</span><input class="grande" name="km" inputmode="decimal" autocomplete="off" value="' + esc(t ? valorNum(t.km) : '') + '" required></label>' +
           '<label class="campo"><span>Média km/L</span><input class="grande" name="km_l" inputmode="decimal" autocomplete="off" value="' + esc(t ? valorNum(t.km_l) : '') + '" required></label>' +
@@ -247,9 +240,6 @@
       '</form>';
 
     var f = $('#form-trecho');
-    function mostrarRota() { $('#campo-rota').hidden = f.tipo.value !== 'Estrada'; }
-    $$('input[name="tipo"]', f).forEach(function (r) { r.addEventListener('change', mostrarRota); });
-    mostrarRota();
 
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
@@ -263,7 +253,6 @@
       var obj = t ? Object.assign({}, t) : { incluir: true, excluido: false };
       obj.combustivel = f.combustivel.value;
       obj.tipo = f.tipo.value;
-      obj.rota = obj.tipo === 'Estrada' ? f.rota.value : '';
       obj.km = km; obj.km_l = kmL;
       obj.data = deInputData(f.data.value);
       var odo = numCampo(f.odometro); obj.odometro = isNaN(odo) ? '' : odo;
@@ -327,7 +316,6 @@
 
   function linhaTrecho(t) {
     var desc = [t.combustivel || 'sem combustível', dataCurta(t.data), fmt(t.km, 1) + ' km'];
-    if (t.rota) desc.push(t.rota);
     return '<div class="trecho' + (t.incluir === false ? ' fora' : '') + '" data-comb="' + esc(t.combustivel) + '">' +
       '<span class="forma ' + (t.tipo === 'Estrada' ? 'estrada' : 'cidade') + '" title="' + esc(t.tipo) + '"></span>' +
       '<button type="button" class="trecho-info" data-editar-tr="' + esc(t.id) + '"><span>' + esc(t.tipo) + '</span><small>' + esc(desc.join(', ')) + '</small></button>' +
@@ -377,18 +365,6 @@
       '</tbody></table>' +
       '<p class="nota" style="margin-top:10px">Médias ponderadas pela distância. Grupos com menos de ' + e.config.minTrechos + ' trechos ou ' + fmt(e.config.minKm, 0) + ' km ainda não são usados como referência.</p></div>';
 
-    var rotas = {};
-    validos.forEach(function (t) { if (t.rota) rotas[t.rota] = true; });
-    var nomesRotas = Object.keys(rotas);
-    if (nomesRotas.length) {
-      html += '<h2>Comparação por rota</h2><div class="bloco linhas">' + nomesRotas.map(function (nome) {
-        var er = Calc.estatRota(validos, nome);
-        return '<div class="linha"><span>' + esc(nome) + '<br><small class="nota">' +
-          '<span class="txt-gasolina">' + fmt(er.Gasolina.kmL, 1) + '</span> gasolina (' + er.Gasolina.n + 'x), ' +
-          '<span class="txt-etanol">' + fmt(er.Etanol.kmL, 1) + '</span> etanol (' + er.Etanol.n + 'x)</small></span>' +
-          '<b>' + (er.R ? pct(er.R, 1) : '–') + '</b></div>';
-      }).join('') + '</div>';
-    }
 
     html += '<h2>km/L por trecho</h2><div class="bloco">' + grafico(validos, m) +
       '<p style="margin:10px 0 0"><button type="button" class="botao secundario" id="alternar-tabela">' + (mostrarTabela ? 'Esconder tabela' : 'Ver como tabela') + '</button></p>' +
@@ -518,21 +494,6 @@
         '<button class="botao" type="submit">Salvar configurações</button>' +
       '</form>' +
 
-      '<h2>Rotas</h2><div class="bloco">' +
-        '<p class="nota">Rotas que você repete, como o trajeto de 90 km. Comparar a mesma rota com os dois combustíveis é a medição mais confiável.</p>' +
-        (rotasAtivas().map(function (r) {
-          return '<div class="rota-item"><span>' + esc(r.nome) + (r.km_aprox ? ' <small class="nota">(' + fmt(r.km_aprox, 0) + ' km)</small>' : '') + '</span>' +
-            '<button type="button" data-rm-rota="' + esc(r.id) + '">Remover</button></div>';
-        }).join('') || '<p class="nota">Nenhuma rota salva.</p>') +
-        '<form id="form-rota" style="margin-top:12px"><div class="duas">' +
-          '<label class="campo"><span>Nome da rota</span><input type="text" name="nome" placeholder="Trajeto 90 km"></label>' +
-          '<label class="campo"><span>km aproximados</span><input name="km" inputmode="decimal"></label>' +
-        '</div><button class="botao secundario" type="submit">Adicionar rota</button></form>' +
-        '<label class="campo" style="margin-top:16px"><span>Rota padrão para trechos de estrada</span><select id="rota-padrao"><option value="">Nenhuma</option>' +
-          rotasAtivas().map(function (r) { return '<option' + (r.nome === c.rotaPadrao ? ' selected' : '') + '>' + esc(r.nome) + '</option>'; }).join('') +
-        '</select></label>' +
-      '</div>' +
-
       '<h2>Planilha Google</h2><div class="bloco">' +
         '<p class="nota">Cada registro é guardado aqui no celular e enviado para a sua planilha assim que houver internet. Se trocar de celular, use "Restaurar da planilha". O passo a passo está em apps-script/INSTALACAO.md.</p>' +
         '<label class="campo"><span>Endereço do app da Web (Apps Script)</span><input type="url" id="sync-url" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(e.sync.url) + '"></label>' +
@@ -568,27 +529,6 @@
       atualizarTopo();
       aviso('Configurações salvas.');
     });
-
-    $('#form-rota').addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var nome = this.nome.value.trim();
-      if (!nome) { this.nome.focus(); return; }
-      var km = numCampo(this.km);
-      Store.salvarRota({ nome: nome, km_aprox: km > 0 ? km : '', excluido: false });
-      if (!c.rotaPadrao) Store.salvarConfig({ rotaPadrao: nome });
-      aviso('Rota adicionada.');
-      render.config();
-    });
-    $$('[data-rm-rota]', tela).forEach(function (b) {
-      b.addEventListener('click', function () {
-        var r = e.rotas.find(function (x) { return x.id === b.dataset.rmRota; });
-        if (!confirm('Remover a rota "' + r.nome + '"? Os trechos já registrados mantêm o nome.')) return;
-        Store.excluirRegistro('Rotas', r.id);
-        if (c.rotaPadrao === r.nome) Store.salvarConfig({ rotaPadrao: '' });
-        render.config();
-      });
-    });
-    $('#rota-padrao').addEventListener('change', function () { Store.salvarConfig({ rotaPadrao: this.value }); aviso('Rota padrão salva.'); });
 
     function lerSync() {
       e.sync.url = $('#sync-url').value.trim();
@@ -654,13 +594,6 @@
 
   /* ---------------- início ---------------- */
   Store.carregar();
-  var e0 = estado();
-  if (!e0.rotas.length && !e0.trechos.length && !e0.config.rotaPadrao) {
-    Store.salvarRota({ nome: 'Trajeto 90 km', km_aprox: 90, excluido: false });
-    Store.salvarConfig({ rotaPadrao: 'Trajeto 90 km' });
-    e0.fila = [];             // não envia o exemplo até haver planilha configurada
-    Store.salvar(true);
-  }
   atualizarTopo();
   Sync.iniciar();
   ir(location.hash.slice(1) || 'posto');

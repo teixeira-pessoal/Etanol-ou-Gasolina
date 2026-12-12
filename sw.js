@@ -1,5 +1,5 @@
 /* Service worker: o app abre sem internet. Os dados não passam por aqui. */
-const VERSAO = 'v2';
+const VERSAO = 'v3';
 const CACHE = 'etanol-ou-gasolina-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './css/styles.css',
