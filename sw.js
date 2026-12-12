@@ -1,10 +1,10 @@
 /* Service worker: o app abre sem internet. Os dados não passam por aqui. */
-const VERSAO = 'v3';
+const VERSAO = 'v4';
 const CACHE = 'etanol-ou-gasolina-' + VERSAO;
 const ARQUIVOS = [
   './', './index.html', './css/styles.css',
   './js/calc.js', './js/storage.js', './js/sync.js', './js/app.js',
-  './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png'
+  './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (ev) => {
