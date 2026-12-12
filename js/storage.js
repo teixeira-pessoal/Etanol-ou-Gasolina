@@ -3,19 +3,17 @@
   'use strict';
 
   var CHAVE_LS = 'etanol-ou-gasolina.v1';
-  var ESQUEMA = 1;
+  var ESQUEMA = 2;   // 2: combustível no próprio trecho, sem abastecimentos
 
   /* Colunas de cada aba — mantenha igual a apps-script/Code.gs */
   var COLUNAS = {
-    Abastecimentos: ['id', 'data', 'combustivel', 'preco_litro', 'litros', 'preco_outro', 'tanque_cheio',
-      'reserva', 'status', 'obs', 'atualizado_em', 'excluido'],
-    Trechos: ['id', 'abastecimento_id', 'data', 'tipo', 'rota', 'km', 'km_l', 'odometro', 'incluir', 'obs',
+    Trechos: ['id', 'data', 'combustivel', 'tipo', 'rota', 'km', 'km_l', 'odometro', 'incluir', 'obs',
       'atualizado_em', 'excluido'],
     Rotas: ['id', 'nome', 'km_aprox', 'atualizado_em', 'excluido'],
     Config: ['chave', 'valor']
   };
-  var BOOLEANOS = ['tanque_cheio', 'reserva', 'incluir', 'excluido'];
-  var NUMEROS = ['preco_litro', 'litros', 'preco_outro', 'km', 'km_l', 'odometro', 'km_aprox'];
+  var BOOLEANOS = ['incluir', 'excluido'];
+  var NUMEROS = ['km', 'km_l', 'odometro', 'km_aprox'];
 
   var CONFIG_PADRAO = {
     veiculo: 'Meu carro', tanqueL: 50, tolerancia: 0.02, minTrechos: 3, minKm: 300, rotaPadrao: ''
@@ -27,11 +25,28 @@
     return {
       esquema: ESQUEMA,
       config: Object.assign({}, CONFIG_PADRAO),
-      abastecimentos: [], trechos: [], rotas: [],
+      trechos: [], rotas: [],
       ultimosPrecos: { Gasolina: '', Etanol: '', data: '' },
       fila: [],
-      sync: { url: '', chave: '', ultimoOk: '', ultimoErro: '' }
+      sync: { url: '', chave: '', ultimoOk: '', ultimoErro: '', versaoPlanilha: 0 }
     };
+  }
+
+  /**
+   * Formato antigo (esquema 1): cada trecho apontava para um abastecimento, que tinha o combustível.
+   * Copia o combustível para o trecho; trechos de tanque com mistura ou excluído ficam fora do cálculo.
+   */
+  function migrarTrechosV1(trechos, abastecimentos) {
+    var porId = {};
+    (abastecimentos || []).forEach(function (a) { porId[a.id] = a; });
+    return trechos.map(function (t) {
+      if (t.combustivel) return t;
+      var a = porId[t.abastecimento_id];
+      var n = Object.assign({}, t, { combustivel: a ? a.combustivel : '' });
+      if (!a || a.excluido || (a.status && a.status !== 'puro')) n.incluir = false;
+      delete n.abastecimento_id;
+      return n;
+    });
   }
 
   function carregar() {
@@ -42,6 +57,15 @@
     var base = vazio();
     Object.keys(base).forEach(function (k) { if (estado[k] === undefined) estado[k] = base[k]; });
     estado.config = Object.assign({}, CONFIG_PADRAO, estado.config);
+    if (!estado.esquema || estado.esquema < 2) {
+      estado.trechos = migrarTrechosV1(estado.trechos, estado.abastecimentos);
+      delete estado.abastecimentos;
+      estado.fila = [];
+      estado.esquema = ESQUEMA;
+      estado.trechos.forEach(function (t) { enfileirar('Trechos', t); });  // colunas mudaram: reenviar
+      estado.rotas.forEach(function (r) { enfileirar('Rotas', r); });
+      localStorage.setItem(CHAVE_LS, JSON.stringify(estado));
+    }
     return estado;
   }
 
@@ -105,16 +129,13 @@
   function enfileirar(aba, obj) {
     var linha = paraLinha(aba, obj);
     var k = chaveRegistro(aba);
-    var e = get();
+    var e = estado;
     e.fila = e.fila.filter(function (it) { return !(it.aba === aba && it.linha[k] === linha[k]); });
     e.fila.push({ aba: aba, linha: linha, seq: Date.now() + Math.random() });
   }
 
   /* ---------- operações ---------- */
-  function lista(aba) {
-    var e = get();
-    return aba === 'Abastecimentos' ? e.abastecimentos : aba === 'Trechos' ? e.trechos : e.rotas;
-  }
+  function lista(aba) { return aba === 'Trechos' ? get().trechos : get().rotas; }
 
   function gravar(aba, obj) {
     var l = lista(aba);
@@ -124,36 +145,8 @@
     enfileirar(aba, obj);
   }
 
-  function excluir(aba, id) {
-    var o = lista(aba).find(function (x) { return x.id === id; });
-    if (!o) return;
-    o.excluido = true;
-    gravar(aba, o);
-  }
-
-  /** Reatribui cada trecho ao tanque vigente na sua data (após criar/editar/excluir abastecimento). */
-  function reatribuirTrechos() {
-    var e = get();
-    e.trechos.forEach(function (t) {
-      if (t.excluido) return;
-      var a = Calc.abastecimentoNaData(e.abastecimentos, t.data);
-      var novo = a ? a.id : '';
-      if (novo !== t.abastecimento_id) { t.abastecimento_id = novo; gravar('Trechos', t); }
-    });
-  }
-
-  function salvarAbastecimento(obj) {
-    if (!obj.id) obj.id = uid('A');
-    gravar('Abastecimentos', obj);
-    reatribuirTrechos();
-    salvar();
-    return obj;
-  }
-
   function salvarTrecho(obj) {
     if (!obj.id) obj.id = uid('T');
-    var a = Calc.abastecimentoNaData(get().abastecimentos, obj.data);
-    obj.abastecimento_id = a ? a.id : '';
     gravar('Trechos', obj);
     salvar();
     return obj;
@@ -167,8 +160,10 @@
   }
 
   function excluirRegistro(aba, id) {
-    excluir(aba, id);
-    if (aba === 'Abastecimentos') reatribuirTrechos();
+    var o = lista(aba).find(function (x) { return x.id === id; });
+    if (!o) return;
+    o.excluido = true;
+    gravar(aba, o);
     salvar();
   }
 
@@ -184,7 +179,6 @@
   /** Coloca toda a base na fila (primeira configuração da planilha). */
   function enfileirarTudo() {
     var e = get();
-    e.abastecimentos.forEach(function (o) { enfileirar('Abastecimentos', o); });
     e.trechos.forEach(function (o) { enfileirar('Trechos', o); });
     e.rotas.forEach(function (o) { enfileirar('Rotas', o); });
     Object.keys(e.config).forEach(function (k) { enfileirar('Config', { chave: k, valor: e.config[k] }); });
@@ -194,8 +188,6 @@
   /** Substitui a base local pelas abas vindas da planilha. */
   function restaurar(abas) {
     var e = get();
-    e.abastecimentos = (abas.Abastecimentos || []).map(function (l) { return deLinha('Abastecimentos', l); })
-      .filter(function (o) { return o.id; });
     e.trechos = (abas.Trechos || []).map(function (l) { return deLinha('Trechos', l); })
       .filter(function (o) { return o.id; });
     e.rotas = (abas.Rotas || []).map(function (l) { return deLinha('Rotas', l); })
@@ -221,15 +213,12 @@
   /* ---------- exportação ---------- */
   function csv(aba) {
     var cols = COLUNAS[aba];
-    var regs = aba === 'Config'
-      ? Object.keys(get().config).map(function (k) { return { chave: k, valor: get().config[k] }; })
-      : lista(aba);
     var esc = function (v) {
       v = v === undefined || v === null ? '' : String(v);
       return /[;"\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
     };
     var linhas = [cols.join(';')];
-    regs.forEach(function (o) {
+    lista(aba).forEach(function (o) {
       var l = paraLinha(aba, o);
       linhas.push(cols.map(function (c) {
         var v = l[c];
@@ -242,17 +231,17 @@
   function backupJSON() {
     var e = get();
     return JSON.stringify({
-      esquema: ESQUEMA, exportado_em: agora(), config: e.config,
-      abastecimentos: e.abastecimentos, trechos: e.trechos, rotas: e.rotas
+      esquema: ESQUEMA, exportado_em: agora(), config: e.config, trechos: e.trechos, rotas: e.rotas
     }, null, 2);
   }
 
   function importarJSON(texto) {
     var d = JSON.parse(texto);
-    if (!d || !Array.isArray(d.trechos) || !Array.isArray(d.abastecimentos)) throw new Error('Arquivo não é um backup desta ferramenta.');
+    if (!d || !Array.isArray(d.trechos)) throw new Error('Arquivo não é um backup desta ferramenta.');
     var e = get();
     e.config = Object.assign({}, CONFIG_PADRAO, d.config || {});
-    e.abastecimentos = d.abastecimentos; e.trechos = d.trechos; e.rotas = d.rotas || [];
+    e.trechos = migrarTrechosV1(d.trechos, d.abastecimentos);
+    e.rotas = d.rotas || [];
     salvar();
   }
 
@@ -260,9 +249,8 @@
     COLUNAS: COLUNAS, CONFIG_PADRAO: CONFIG_PADRAO,
     carregar: carregar, salvar: salvar, get: get, agora: agora, formatarData: formatarData, uid: uid,
     paraLinha: paraLinha, deLinha: deLinha, ativos: ativos,
-    salvarAbastecimento: salvarAbastecimento, salvarTrecho: salvarTrecho, salvarRota: salvarRota,
-    excluirRegistro: excluirRegistro, salvarConfig: salvarConfig, reatribuirTrechos: reatribuirTrechos,
-    enfileirarTudo: enfileirarTudo, restaurar: restaurar, apagarTudo: apagarTudo,
+    salvarTrecho: salvarTrecho, salvarRota: salvarRota, excluirRegistro: excluirRegistro,
+    salvarConfig: salvarConfig, enfileirarTudo: enfileirarTudo, restaurar: restaurar, apagarTudo: apagarTudo,
     csv: csv, backupJSON: backupJSON, importarJSON: importarJSON
   };
 })(this);

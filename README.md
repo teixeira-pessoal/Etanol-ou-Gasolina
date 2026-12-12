@@ -5,15 +5,16 @@ App para celular que decide entre etanol e gasolina usando o **rendimento real d
 ## Como usar
 
 **Rotina**
-1. **Ao abastecer:** aba **Abastecer**. Anote o trecho em andamento (km do trip e média do painel), depois o combustível, o preço e os litros. Zere o trip.
-2. **Ao trocar entre estrada e cidade:** aba **Trecho**. Escolha o tipo (o app sugere o oposto do último), informe os km do trip e a média km/L. Zere o trip.
-3. **No posto:** aba **Posto**. Digite os dois preços e o app responde **Etanol**, **Gasolina** ou **Tanto faz**, com o preço máximo em que o etanol compensa, o veredito para estrada e para cidade e a economia por tanque.
+1. **Ao zerar o trip** (na troca entre estrada e cidade, ou quando quiser fechar um trecho): aba **Trecho**. Escolha o combustível que está no tanque (já vem o último usado), o tipo de uso (o app sugere o oposto do último) e informe os km do trip e a média km/L. Zere o trip.
+2. **No posto:** aba **Posto**. Digite os dois preços e veja o diagnóstico:
+   - **Estrada** e **Cidade**, cada um com o seu veredito, o limite em % e em R$ até onde o etanol compensa, o custo por km e a economia a cada 100 km.
+   - No topo, o resumo: **Etanol** ou **Gasolina** quando os dois tipos de uso concordam (ou um deles dá "tanto faz"), **Tanto faz** quando os dois dão empate e **Depende do uso** quando estrada e cidade apontam para combustíveis diferentes.
+
+Se o tanque estiver com mistura de combustíveis, simplesmente não registre esses trechos.
 
 **Regras do cálculo**
-- Cada trecho pertence ao tanque vigente na data dele e herda o combustível desse tanque.
-- O tanque que troca de combustível fica fora do cálculo, por ter mistura. A exceção é quando você marca que o tanque estava na reserva.
 - O rendimento de cada grupo (gasolina e etanol, estrada e cidade) é a média ponderada pela distância: km totais ÷ litros estimados.
-- A razão etanol/gasolina é calculada separadamente para estrada e para cidade. A razão do seu uso combina as duas pela proporção de km em estrada dos últimos 90 dias (média harmônica).
+- A razão etanol/gasolina é calculada separadamente para estrada e para cidade, sempre comparando o mesmo tipo de uso.
 - Enquanto faltarem medições num grupo, o app usa o outro tipo de uso, depois a média geral do carro e por último 70%, sempre avisando.
 - Um erro fixo do computador de bordo afeta os dois combustíveis igualmente, então a razão continua confiável mesmo que o km/L absoluto não seja exato.
 
@@ -32,7 +33,7 @@ O app precisa de um endereço HTTPS. Opção gratuita com GitHub Pages:
 
 O site hospeda só o código. Seus dados ficam no celular e na sua planilha.
 
-**Ao publicar uma nova versão do código**, troque `VERSAO` em [sw.js](sw.js) (por exemplo `v2`). O app guarda os arquivos para abrir offline, e a versão nova entra na abertura seguinte.
+**Ao publicar uma nova versão do código**, troque `VERSAO` em [sw.js](sw.js) (por exemplo de `v2` para `v3`). O app guarda os arquivos para abrir offline, e a versão nova entra na abertura seguinte.
 
 ## Estrutura
 | Arquivo | Função |

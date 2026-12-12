@@ -70,7 +70,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* ---------- navegação ---------- */
 .navegacao {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(4, 1fr);
   background: var(--superficie); border-top: 1px solid var(--linha);
   padding-bottom: env(safe-area-inset-bottom);
 }
@@ -144,7 +144,31 @@ p { margin: 0 0 10px; }
 .veredito-anim { animation: aparece .35s ease-out; }
 @keyframes aparece { from { transform: translateY(6px); opacity: .4; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .veredito-anim { animation: none; } }
+.veredito[data-escolha="Depende"] { background: var(--asfalto); }
 .espera { background: var(--superficie); color: var(--tinta-2); border-radius: 14px; padding: 18px; margin-bottom: 12px; }
+
+/* limites estrada × cidade (sem preços e na tela Números) */
+.limites { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0 4px; }
+.limites span { display: block; font-size: 14px; color: var(--tinta-2); line-height: 1.25; }
+.limites b { font-family: var(--fonte-num); font-weight: 700; font-size: 38px; line-height: 1.05; color: var(--tinta); font-variant-numeric: tabular-nums; }
+.limites.grandes b { font-size: 44px; }
+
+/* diagnóstico por tipo de uso */
+.diag { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.diag-tipo { background: var(--superficie); border-radius: var(--raio); padding: 12px 12px 10px; border-top: 5px solid var(--empate); }
+.diag-tipo[data-escolha="Etanol"] { border-top-color: var(--etanol); }
+.diag-tipo[data-escolha="Gasolina"] { border-top-color: var(--gasolina); }
+.diag-tipo h2 { margin: 0; font-size: 15px; font-weight: 500; color: var(--tinta-2); }
+.diag-escolha { font-family: var(--fonte-num); font-weight: 700; font-size: 30px; line-height: 1.1; margin: 2px 0 6px; }
+.diag-tipo[data-escolha="Etanol"] .diag-escolha { color: var(--etanol-texto); }
+.diag-tipo[data-escolha="Gasolina"] .diag-escolha { color: var(--gasolina-texto); }
+.diag-limite { font-size: 14px; margin: 0 0 8px; }
+.diag-limite b { font-family: var(--fonte-num); font-size: 19px; }
+.diag-tipo dl { margin: 0; font-size: 13px; border-top: 1px solid var(--linha); padding-top: 6px; }
+.diag-tipo dt { color: var(--tinta-2); margin-top: 4px; }
+.diag-tipo dd { margin: 0; font-variant-numeric: tabular-nums; }
+.diag-tipo dd span { font-weight: 600; }
+.rotulo-grupo { font-size: 15px; font-weight: 500; margin: 0 0 5px; }
 
 .linhas { display: grid; gap: 0; }
 .linha { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--linha); }
@@ -207,9 +231,14 @@ details.bloco[open] summary { margin-bottom: 12px; }
 .trecho-kml { font-family: var(--fonte-num); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .trecho-kml small { font-size: 14px; font-weight: 500; color: var(--tinta-2); }
 .trecho input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--asfalto); }
-.forma { width: 14px; height: 14px; display: inline-block; margin: 0 auto; }
-.forma.estrada { border-radius: 50%; background: var(--tinta-2); }
-.forma.cidade { background: transparent; border: 2.5px solid var(--tinta-2); }
+.mes { background: var(--superficie); border-radius: var(--raio); margin-bottom: 12px; overflow: hidden; }
+.mes-cab { margin: 0; padding: 12px 14px 10px; font-size: 17px; }
+.mes-cab small { font-weight: 400; color: var(--tinta-2); font-size: 14px; margin-left: 4px; }
+.forma { --cor: var(--tinta-2); width: 14px; height: 14px; display: inline-block; margin: 0 auto; }
+.trecho[data-comb="Etanol"] .forma { --cor: var(--etanol); }
+.trecho[data-comb="Gasolina"] .forma { --cor: var(--gasolina); }
+.forma.estrada { border-radius: 50%; background: var(--cor); }
+.forma.cidade { background: transparent; border: 2.5px solid var(--cor); }
 
 /* ---------- números ---------- */
 .matriz { width: 100%; border-collapse: collapse; }

@@ -12,7 +12,7 @@ A planilha é a cópia permanente dos seus dados. Se perder ou trocar de celular
 ## 2. Preparar as abas
 1. No topo do editor, escolha a função **setup** e clique em **Executar**.
 2. O Google pede autorização: **Revisar permissões**, escolha sua conta, **Avançado** e depois **Acessar (não seguro)**. O aviso aparece porque o script é seu e não foi publicado; ele só acessa esta planilha.
-3. Volte para a planilha. Devem aparecer as abas **Resumo**, **Abastecimentos**, **Trechos**, **Rotas** e **Config**.
+3. Volte para a planilha. Devem aparecer as abas **Resumo**, **Trechos**, **Rotas** e **Config**.
 
 ## 3. Publicar como app da Web
 1. No editor do Apps Script, clique em **Implantar › Nova implantação**.
@@ -39,8 +39,16 @@ Instale o app no aparelho novo, abra **Configurações › Planilha Google**, in
 ## Se você alterar o script
 Depois de editar o `Code.gs`, vá em **Implantar › Gerenciar implantações**, clique no lápis, escolha **Nova versão** e **Implantar**. O URL continua o mesmo.
 
+## Atualizar da versão 1 (com abastecimentos) para a versão 2
+1. Em **Extensões › Apps Script**, substitua todo o código pelo [`Code.gs`](Code.gs) novo e coloque de novo a **sua mesma chave** na linha `const CHAVE`.
+2. Salve, escolha a função **setup** e clique em **Executar**. Ela converte a aba **Trechos** para o formato novo, copiando o combustível de cada trecho do abastecimento a que ele pertencia. Trechos de tanques com mistura ficam com `incluir = NAO`. A aba antiga é renomeada para **Abastecimentos (antigo)** e pode ser apagada depois.
+3. **Implantar › Gerenciar implantações** › lápis › **Nova versão** › **Implantar**.
+4. Abra o app. Ele converte os dados do celular sozinho e reenvia tudo.
+
+Enquanto o script não for atualizado, o app não envia nada, mostra o aviso em vermelho no topo e guarda os registros para enviar depois. Nada se perde.
+
 ## Sobre a planilha
-- **Abastecimentos** e **Trechos** têm uma linha por registro. Editar um registro no app atualiza a mesma linha. Excluir um registro marca `excluido = SIM` e não apaga a linha.
-- As 3 colunas cinzas à direita de **Trechos** (combustível, válido e litros estimados) são calculadas automaticamente.
+- **Trechos** tem uma linha por trecho. Editar um trecho no app atualiza a mesma linha. Excluir um trecho marca `excluido = SIM` e não apaga a linha.
+- A coluna cinza à direita de **Trechos** (litros estimados) é calculada automaticamente.
 - A aba **Resumo** mostra km/L por combustível e tipo de uso e a razão etanol/gasolina, só com fórmulas.
 - Evite editar dados direto na planilha. O app é a fonte das alterações; a planilha é a cópia de segurança. Se editar mesmo assim, use **Restaurar da planilha** no app para trazer a mudança.

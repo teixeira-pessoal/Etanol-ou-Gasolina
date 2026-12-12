@@ -27,6 +27,7 @@
   function numCampo(el) { return Calc.num(el && el.value); }
   function valorNum(v) { return v === '' || v === null || v === undefined || isNaN(v) ? '' : String(v).replace('.', ','); }
   function classeComb(c) { return c === 'Etanol' ? 'etanol' : c === 'Gasolina' ? 'gasolina' : ''; }
+  function nomeEscolha(e) { return e === 'Empate' ? 'Tanto faz' : e === 'Depende' ? 'Depende do uso' : e; }
 
   function aviso(txt) {
     var a = $('#aviso');
@@ -47,20 +48,15 @@
 
   /* ---------------- dados auxiliares ---------------- */
   function estado() { return Store.get(); }
-  function abastecimentosOrdenados() {
-    return Store.ativos('Abastecimentos').slice().sort(function (a, b) { return Calc.parseData(b.data) - Calc.parseData(a.data); });
-  }
   function trechosOrdenados() {
     return Store.ativos('Trechos').slice().sort(function (a, b) { return Calc.parseData(b.data) - Calc.parseData(a.data); });
   }
-  function tanqueAtual() { return Calc.abastecimentoNaData(estado().abastecimentos, Store.agora()); }
   function rotasAtivas() { return Store.ativos('Rotas'); }
 
   /* ---------------- navegação ---------------- */
-  var TELAS = ['posto', 'trecho', 'abastecer', 'historico', 'numeros', 'config'];
+  var TELAS = ['posto', 'trecho', 'historico', 'numeros', 'config'];
   var render = {};
-  var edicao = { trecho: null, abastecer: null };   // id em edição
-  var preenchimento = null;                           // vindo do Posto
+  var edicao = { trecho: null };   // id do trecho em edição
 
   function ir(tela) {
     if (TELAS.indexOf(tela) < 0) tela = 'posto';
@@ -77,7 +73,6 @@
     var b = ev.target.closest('[data-ir]');
     if (b) {
       if (b.dataset.ir === 'trecho') edicao.trecho = null;
-      if (b.dataset.ir === 'abastecer') edicao.abastecer = null;
       if (location.hash.slice(1) === b.dataset.ir) ir(b.dataset.ir); else location.hash = b.dataset.ir;
     }
   });
@@ -96,15 +91,16 @@
     if (!$('#tela-config').hidden) { var st = $('#cfg-sync-status'); if (st) st.textContent = Sync.status().texto; }
   });
 
+  function seg(nome, valor, texto, atual) {
+    return '<label><input type="radio" name="' + nome + '" value="' + valor + '"' + (valor === atual ? ' checked' : '') + '>' +
+      '<span>' + texto + '</span></label>';
+  }
+
   /* ================================================================
    * POSTO
    * ================================================================ */
-  var perfilEscolhido = 'habitual';
-
   render.posto = function () {
     var e = estado();
-    var a0 = Calc.analisar(e, NaN, NaN);
-    var hab = Math.round(a0.perfilHabitual * 100);
     var tela = $('#tela-posto');
     tela.innerHTML =
       '<h1>Qual compensa hoje?</h1>' +
@@ -113,11 +109,6 @@
           '<span class="preco-campo"><span>R$</span><input id="p-gasolina" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + esc(valorNum(e.ultimosPrecos.Gasolina)) + '" aria-label="Preço da gasolina em reais por litro"></span></label>' +
         '<label class="preco preco-etanol"><span class="preco-nome">Etanol<small>preço por litro</small></span>' +
           '<span class="preco-campo"><span>R$</span><input id="p-etanol" inputmode="decimal" autocomplete="off" placeholder="0,00" value="' + esc(valorNum(e.ultimosPrecos.Etanol)) + '" aria-label="Preço do etanol em reais por litro"></span></label>' +
-      '</div>' +
-      '<div class="segmentos" role="radiogroup" aria-label="Uso previsto para o próximo tanque">' +
-        seg('perfil', 'habitual', 'Uso habitual', hab + '% estrada', perfilEscolhido) +
-        seg('perfil', 'estrada', 'Mais estrada', '80% estrada', perfilEscolhido) +
-        seg('perfil', 'cidade', 'Mais cidade', '20% estrada', perfilEscolhido) +
       '</div>' +
       '<div id="resultado"></div>';
 
@@ -131,73 +122,62 @@
     }
     pg.addEventListener('input', atualizar);
     pe.addEventListener('input', atualizar);
-    $$('input[name="perfil"]', tela).forEach(function (r) {
-      r.addEventListener('change', function () { perfilEscolhido = r.value; atualizar(); });
-    });
     resultadoPosto(numCampo(pg), numCampo(pe), true);
   };
 
-  function seg(nome, valor, texto, sub, atual) {
-    return '<label><input type="radio" name="' + nome + '" value="' + valor + '"' + (valor === atual ? ' checked' : '') + '>' +
-      '<span>' + texto + (sub ? '<small>' + sub + '</small>' : '') + '</span></label>';
-  }
-
   var ultimaEscolha = null;
   function resultadoPosto(pG, pE, inicial) {
-    var e = estado();
-    var a = Calc.analisar(e, pG, pE, { perfil: perfilEscolhido });
+    var a = Calc.analisar(estado(), pG, pE);
     var box = $('#resultado');
+    var r = a.razoes;
     var conf = textoConfianca(a);
 
-    if (!a.decisao) {
+    if (!a.diagnostico) {
       ultimaEscolha = null;
-      box.innerHTML = '<div class="espera"><p>Digite os dois preços para ver qual compensa.</p>' +
-        '<p>Com o seu uso, etanol compensa se custar até <b>' + pct(a.R, 1) + '</b> do preço da gasolina.</p></div>' + conf;
+      box.innerHTML =
+        '<div class="espera"><p>Digite os dois preços para ver qual compensa.</p>' +
+          '<div class="limites">' +
+            '<div><span>Na estrada, etanol compensa até</span><b>' + pct(r.Estrada.R, 1) + '</b></div>' +
+            '<div><span>Na cidade, etanol compensa até</span><b>' + pct(r.Cidade.R, 1) + '</b></div>' +
+          '</div><p class="nota">do preço da gasolina.</p></div>' + conf;
       return;
     }
-    var d = a.decisao;
-    var palavra = d.escolha === 'Empate' ? 'Tanto faz' : d.escolha;
+
+    var d = a.diagnostico, est = a.porTipo.Estrada, cid = a.porTipo.Cidade;
     var anim = !inicial && ultimaEscolha !== d.escolha ? ' veredito-anim' : '';
     ultimaEscolha = d.escolha;
-    var ec = a.economia;
+    var minus = function (x) { return nomeEscolha(x).toLowerCase(); };
+    var frase = {
+      iguais: d.escolha === 'Empate' ? 'A diferença é pequena tanto na estrada quanto na cidade.' : 'Compensa na estrada e na cidade.',
+      soEstrada: 'Compensa na estrada. Na cidade, tanto faz.',
+      soCidade: 'Compensa na cidade. Na estrada, tanto faz.',
+      opostos: 'Na estrada compensa ' + minus(est.escolha) + ', na cidade compensa ' + minus(cid.escolha) + '. Escolha pelo uso que você espera para este tanque.'
+    }[d.caso];
+
     var html =
       '<div class="veredito' + anim + '" data-escolha="' + d.escolha + '">' +
-        '<p class="veredito-palavra">' + palavra + '</p>' +
-        '<p>Etanol está a <b>' + pct(d.P, 1) + '</b> do preço da gasolina. No seu carro, compensa até <b>' + pct(d.R, 1) + '</b>.</p>' +
-        '<p class="limite">Etanol compensa até ' + reais(d.precoLimiteEtanol, 2) + ' com a gasolina a ' + reais(pG, 2) + '.</p>' +
-        (d.apertada ? '<p class="limite">A diferença é pequena e está dentro da variação das suas medições.</p>' : '') +
-      '</div>';
-
-    html += '<div class="bloco linhas">' +
-      linhaTipo('Na estrada', a.porTipo.Estrada) +
-      linhaTipo('Na cidade', a.porTipo.Cidade) +
-      (ec ? '<div class="linha"><span>Custo por km com gasolina</span><b class="txt-gasolina">' + reais(ec.custoKmG, 3) + '</b></div>' +
-            '<div class="linha"><span>Custo por km com etanol</span><b class="txt-etanol">' + reais(ec.custoKmE, 3) + '</b></div>' : '') +
-      (ec && d.escolha !== 'Empate' && ec.porTanque !== null ? '<div class="linha"><span>Economia num tanque cheio</span><b>' + reais(ec.porTanque) + '</b></div>' : '') +
-      (ec && d.escolha !== 'Empate' ? '<div class="linha"><span>Economia a cada 1.000 km</span><b>' + reais(ec.por1000) + '</b></div>' : '') +
-    '</div>';
-
-    var comb = d.escolha === 'Empate' ? null : d.escolha;
-    html += conf;
-    if (comb) html += '<button type="button" class="botao ' + classeComb(comb) + '" id="btn-abastecer-agora">Abastecer com ' + comb.toLowerCase() + ' agora</button>';
-    else html += '<div class="botoes-linha"><button type="button" class="botao gasolina" data-agora="Gasolina">Abastecer com gasolina</button><button type="button" class="botao etanol" data-agora="Etanol">Abastecer com etanol</button></div>';
+        '<p class="veredito-palavra">' + nomeEscolha(d.escolha) + '</p>' +
+        '<p>' + frase + '</p>' +
+        '<p class="limite">Etanol está a ' + pct(est.P, 1) + ' do preço da gasolina.</p>' +
+        (est.apertada || cid.apertada ? '<p class="limite">Margem pequena: o preço está dentro da variação das suas medições.</p>' : '') +
+      '</div>' +
+      '<div class="diag">' + cartaoTipo('Estrada', est) + cartaoTipo('Cidade', cid) + '</div>' +
+      conf;
     box.innerHTML = html;
-
-    function abastecerAgora(c) {
-      preenchimento = { combustivel: c, preco: c === 'Etanol' ? pE : pG, outro: c === 'Etanol' ? pG : pE };
-      edicao.abastecer = null;
-      location.hash = 'abastecer';
-    }
-    var b = $('#btn-abastecer-agora');
-    if (b) b.addEventListener('click', function () { abastecerAgora(comb); });
-    $$('[data-agora]', box).forEach(function (bt) { bt.addEventListener('click', function () { abastecerAgora(bt.dataset.agora); }); });
   }
 
-  function linhaTipo(rotulo, d) {
-    if (!d) return '';
-    var c = d.escolha === 'Empate' ? 'tanto faz' : d.escolha.toLowerCase();
-    return '<div class="linha"><span>' + rotulo + ' <small class="nota">(compensa até ' + pct(d.R, 1) + ')</small></span>' +
-      '<b class="' + (d.escolha === 'Etanol' ? 'txt-etanol' : d.escolha === 'Gasolina' ? 'txt-gasolina' : '') + '">' + c + '</b></div>';
+  function cartaoTipo(nome, d) {
+    var ec = d.economia;
+    var mais = d.escolha === 'Etanol' ? 'etanol' : 'gasolina';
+    return '<section class="diag-tipo" data-escolha="' + d.escolha + '" aria-label="' + nome + '">' +
+      '<h2>' + nome + '</h2>' +
+      '<p class="diag-escolha">' + nomeEscolha(d.escolha) + '</p>' +
+      '<p class="diag-limite">Etanol compensa até <b>' + pct(d.R, 1) + '</b><br>(' + reais(d.precoLimiteEtanol) + ')</p>' +
+      (ec ? '<dl>' +
+        '<dt>Custo por km</dt><dd><span class="txt-gasolina">' + reais(ec.custoKmG, 3) + '</span> gasolina<br><span class="txt-etanol">' + reais(ec.custoKmE, 3) + '</span> etanol</dd>' +
+        (d.escolha !== 'Empate' ? '<dt>Economia com ' + mais + '</dt><dd>' + reais(ec.por100) + ' a cada 100 km</dd>' : '') +
+      '</dl>' : '') +
+    '</section>';
   }
 
   function textoConfianca(a) {
@@ -214,10 +194,10 @@
     var partes = [];
     ['Estrada', 'Cidade'].forEach(function (t) {
       var f = a.razoes[t].fonte;
-      var nome = t === 'Estrada' ? 'estrada' : 'cidade';
-      if (f === 'outroTipo') partes.push('na ' + nome + ' ainda faltam medições e uso o valor do outro tipo de uso');
-      if (f === 'geral') partes.push('na ' + nome + ' ainda faltam medições e uso a média geral do carro');
-      if (f === 'padrao') partes.push('na ' + nome + ' ainda faltam medições e uso a referência de 70%');
+      var nome = t === 'Estrada' ? 'na estrada' : 'na cidade';
+      if (f === 'outroTipo') partes.push(nome + ' ainda faltam medições, então uso o valor do outro tipo de uso');
+      if (f === 'geral') partes.push(nome + ' ainda faltam medições, então uso a média geral do carro');
+      if (f === 'padrao') partes.push(nome + ' ainda faltam medições, então uso a referência de 70%');
     });
     return '<div class="caixa-info">Estimativa parcial: ' + partes.join('; ') + '. Baseado em ' + n + ' trechos e ' + fmt(km, 0) + ' km.</div>';
   }
@@ -228,25 +208,23 @@
   render.trecho = function () {
     var e = estado();
     var t = edicao.trecho ? e.trechos.find(function (x) { return x.id === edicao.trecho; }) : null;
-    var tanque = t ? e.abastecimentos.find(function (a) { return a.id === t.abastecimento_id; }) : tanqueAtual();
     var ultimo = trechosOrdenados()[0];
+    var comb = t ? t.combustivel : (ultimo ? ultimo.combustivel : '');
     var tipo = t ? t.tipo : (ultimo ? (ultimo.tipo === 'Estrada' ? 'Cidade' : 'Estrada') : 'Estrada');
     var rota = t ? t.rota : e.config.rotaPadrao;
     var tela = $('#tela-trecho');
 
-    var info = tanque
-      ? '<div class="caixa-info ' + classeComb(tanque.combustivel) + '">Tanque com <b>' + tanque.combustivel.toLowerCase() + '</b>, abastecido em ' + dataCurta(tanque.data) +
-        (tanque.status !== 'puro' ? '. Este tanque está fora do cálculo (' + (tanque.status === 'transicao' ? 'mistura' : 'excluído') + ').' : '.') + '</div>'
-      : '<div class="caixa-info alerta">Nenhum abastecimento registrado antes desta data. Registre o abastecimento primeiro, para o app saber qual combustível está no tanque.' +
-        '<button type="button" class="botao secundario" data-ir="abastecer" style="margin-top:10px">Registrar abastecimento</button></div>';
-
     tela.innerHTML =
       '<h1>' + (t ? 'Editar trecho' : 'Registrar trecho') + '</h1>' +
       (t ? '' : '<p class="sub">Anote o que o computador de bordo mostra antes de zerar o trip.</p>') +
-      info +
       '<form id="form-trecho" novalidate>' +
+        '<p class="rotulo-grupo">Combustível no tanque</p>' +
+        '<div class="segmentos combustivel" role="radiogroup" aria-label="Combustível no tanque">' +
+          seg('combustivel', 'Gasolina', 'Gasolina', comb) + seg('combustivel', 'Etanol', 'Etanol', comb) +
+        '</div>' +
+        '<p class="rotulo-grupo">Tipo de uso</p>' +
         '<div class="segmentos" role="radiogroup" aria-label="Tipo de uso">' +
-          seg('tipo', 'Estrada', 'Estrada', '', tipo) + seg('tipo', 'Cidade', 'Cidade', '', tipo) +
+          seg('tipo', 'Estrada', 'Estrada', tipo) + seg('tipo', 'Cidade', 'Cidade', tipo) +
         '</div>' +
         '<label class="campo" id="campo-rota"><span>Rota</span><select name="rota">' +
           '<option value="">Sem rota definida</option>' +
@@ -277,11 +255,13 @@
       ev.preventDefault();
       var km = numCampo(f.km), kmL = numCampo(f.km_l);
       var erro = $('#erro-trecho');
+      if (!f.combustivel.value) { erro.textContent = 'Escolha o combustível que está no tanque.'; return; }
       if (!(km > 0)) { erro.textContent = 'Informe os km do trip (maior que zero).'; f.km.focus(); return; }
       if (!(kmL > 0)) { erro.textContent = 'Informe a média km/L do painel (maior que zero).'; f.km_l.focus(); return; }
       if ((kmL > 30 || kmL < 3) && !confirm('Média de ' + fmt(kmL, 1) + ' km/L parece fora do comum. Salvar mesmo assim?')) return;
       if (km > 1500 && !confirm(fmt(km, 0) + ' km num só trecho parece muito. Salvar mesmo assim?')) return;
       var obj = t ? Object.assign({}, t) : { incluir: true, excluido: false };
+      obj.combustivel = f.combustivel.value;
       obj.tipo = f.tipo.value;
       obj.rota = obj.tipo === 'Estrada' ? f.rota.value : '';
       obj.km = km; obj.km_l = kmL;
@@ -304,179 +284,33 @@
   };
 
   /* ================================================================
-   * ABASTECER
-   * ================================================================ */
-  render.abastecer = function () {
-    var e = estado();
-    var a = edicao.abastecer ? e.abastecimentos.find(function (x) { return x.id === edicao.abastecer; }) : null;
-    var pre = !a && preenchimento ? preenchimento : null;
-    preenchimento = null;
-    var atual = tanqueAtual();
-    var ultimo = trechosOrdenados()[0];
-    var comb = a ? a.combustivel : pre ? pre.combustivel : (atual ? atual.combustivel : 'Gasolina');
-    var precoSug = a ? a.preco_litro : pre ? pre.preco : (e.ultimosPrecos[comb] || '');
-    var outroSug = a ? a.preco_outro : pre ? pre.outro : (e.ultimosPrecos[comb === 'Etanol' ? 'Gasolina' : 'Etanol'] || '');
-    var statusManual = !!a;
-    var tela = $('#tela-abastecer');
-
-    tela.innerHTML =
-      '<h1>' + (a ? 'Editar abastecimento' : 'Registrar abastecimento') + '</h1>' +
-      '<form id="form-ab" novalidate>' +
-        (!a && atual ?
-          '<details class="bloco" open><summary>Trecho em andamento</summary>' +
-            '<p class="nota">Antes de abastecer, anote o que o trip mostra agora. Deixe em branco se você acabou de zerar.</p>' +
-            '<div class="segmentos" role="radiogroup" aria-label="Tipo de uso do trecho">' +
-              seg('t_tipo', 'Estrada', 'Estrada', '', ultimo ? (ultimo.tipo === 'Estrada' ? 'Cidade' : 'Estrada') : 'Cidade') +
-              seg('t_tipo', 'Cidade', 'Cidade', '', ultimo ? (ultimo.tipo === 'Estrada' ? 'Cidade' : 'Estrada') : 'Cidade') +
-            '</div>' +
-            '<div class="duas">' +
-              '<label class="campo"><span>km do trip</span><input class="grande" name="t_km" inputmode="decimal" autocomplete="off"></label>' +
-              '<label class="campo"><span>Média km/L</span><input class="grande" name="t_kml" inputmode="decimal" autocomplete="off"></label>' +
-            '</div>' +
-          '</details>' : '') +
-        '<div class="segmentos combustivel" role="radiogroup" aria-label="Combustível colocado">' +
-          seg('combustivel', 'Gasolina', 'Gasolina', '', comb) + seg('combustivel', 'Etanol', 'Etanol', '', comb) +
-        '</div>' +
-        '<div class="duas">' +
-          '<label class="campo"><span>Preço por litro</span><input class="grande" name="preco_litro" inputmode="decimal" autocomplete="off" value="' + esc(valorNum(precoSug)) + '"></label>' +
-          '<label class="campo"><span>Litros</span><input class="grande" name="litros" inputmode="decimal" autocomplete="off" value="' + esc(a ? valorNum(a.litros) : '') + '"></label>' +
-        '</div>' +
-        '<label class="campo"><span id="rotulo-outro">Preço do outro combustível no posto <small>(opcional, para calcular a economia)</small></span><input name="preco_outro" inputmode="decimal" autocomplete="off" value="' + esc(valorNum(outroSug)) + '"></label>' +
-        '<label class="check"><input type="checkbox" name="tanque_cheio"' + (!a || a.tanque_cheio ? ' checked' : '') + '><span>Enchi o tanque</span></label>' +
-        '<label class="check"><input type="checkbox" name="reserva"' + (a && a.reserva ? ' checked' : '') + '><span>O tanque estava na reserva<small>Com pouco combustível antigo, a mistura é desprezível e o tanque pode entrar no cálculo.</small></span></label>' +
-        '<div id="status-info"></div>' +
-        '<label class="campo"><span>Entra no cálculo?</span><select name="status">' +
-          '<option value="puro">Sim, tanque com um só combustível</option>' +
-          '<option value="transicao">Não, tanque com mistura (troca de combustível)</option>' +
-          '<option value="excluido">Não, excluir por outro motivo</option>' +
-        '</select></label>' +
-        '<details class="bloco"' + (a ? ' open' : '') + '><summary>Mais detalhes</summary>' +
-          '<label class="campo"><span>Data e hora</span><input type="datetime-local" name="data" value="' + esc(paraInputData(a ? a.data : Store.agora())) + '"></label>' +
-          '<label class="campo"><span>Observação <small>(opcional)</small></span><input type="text" name="obs" value="' + esc(a ? a.obs : '') + '"></label>' +
-        '</details>' +
-        '<p class="nota nota-alerta" id="erro-ab" role="alert"></p>' +
-        '<button class="botao" type="submit">' + (a ? 'Salvar alterações' : 'Salvar abastecimento') + '</button>' +
-        (a ? '<button class="botao perigo" type="button" id="excluir-ab">Excluir abastecimento</button><button class="botao secundario" type="button" data-ir="historico">Cancelar</button>' : '') +
-      '</form>';
-
-    var f = $('#form-ab');
-    if (a) f.status.value = a.status;
-
-    function rascunho() {
-      return { id: a ? a.id : '__novo', data: deInputData(f.data.value), combustivel: f.combustivel.value, reserva: f.reserva.checked };
-    }
-    function atualizarStatus() {
-      var r = rascunho();
-      var ant = Calc.abastecimentoAnterior(e.abastecimentos, r);
-      var sug = Calc.statusSugerido(e.abastecimentos, r);
-      if (!statusManual) f.status.value = sug;
-      var info = '';
-      if (ant && ant.combustivel !== r.combustivel) {
-        info = r.reserva
-          ? '<div class="caixa-info">Troca de ' + ant.combustivel.toLowerCase() + ' para ' + r.combustivel.toLowerCase() + ' com o tanque na reserva: o tanque entra no cálculo.</div>'
-          : '<div class="caixa-info alerta">O tanque anterior era de ' + ant.combustivel.toLowerCase() + '. Este tanque vai ter mistura e fica fora do cálculo, para não distorcer a comparação. O próximo abastecimento com ' + r.combustivel.toLowerCase() + ' já conta normalmente.</div>';
-      }
-      $('#status-info').innerHTML = info;
-      $('#rotulo-outro').innerHTML = (r.combustivel === 'Etanol' ? 'Preço da gasolina' : 'Preço do etanol') +
-        ' no posto <small>(opcional, para calcular a economia)</small>';
-    }
-    $$('input[name="combustivel"]', f).forEach(function (r) {
-      r.addEventListener('change', function () {
-        if (!a && !pre) {
-          f.preco_litro.value = valorNum(e.ultimosPrecos[r.value] || '');
-          f.preco_outro.value = valorNum(e.ultimosPrecos[r.value === 'Etanol' ? 'Gasolina' : 'Etanol'] || '');
-        }
-        atualizarStatus();
-      });
-    });
-    f.reserva.addEventListener('change', atualizarStatus);
-    f.data.addEventListener('change', atualizarStatus);
-    f.status.addEventListener('change', function () { statusManual = true; });
-    atualizarStatus();
-
-    f.addEventListener('submit', function (ev) {
-      ev.preventDefault();
-      var erro = $('#erro-ab');
-      var data = deInputData(f.data.value);
-      // trecho em andamento
-      if (f.t_km) {
-        var tk = numCampo(f.t_km), tm = numCampo(f.t_kml);
-        var algum = f.t_km.value.trim() || f.t_kml.value.trim();
-        if (algum) {
-          if (!(tk > 0) || !(tm > 0)) { erro.textContent = 'Preencha km e média do trecho em andamento, ou deixe os dois em branco.'; return; }
-          if ((tm > 30 || tm < 3) && !confirm('Média de ' + fmt(tm, 1) + ' km/L parece fora do comum. Salvar mesmo assim?')) return;
-          var dt = new Date(Calc.parseData(data) - 60000);
-          Store.salvarTrecho({
-            tipo: f.t_tipo.value, rota: f.t_tipo.value === 'Estrada' ? (e.config.rotaPadrao || '') : '',
-            km: tk, km_l: tm, data: Store.formatarData(dt), odometro: '', obs: '', incluir: true, excluido: false
-          });
-        }
-      }
-      var preco = numCampo(f.preco_litro), litros = numCampo(f.litros), outro = numCampo(f.preco_outro);
-      if (f.preco_litro.value.trim() && !(preco > 0)) { erro.textContent = 'Preço por litro inválido.'; return; }
-      var obj = a ? Object.assign({}, a) : { excluido: false };
-      obj.data = data;
-      obj.combustivel = f.combustivel.value;
-      obj.preco_litro = preco > 0 ? preco : '';
-      obj.litros = litros > 0 ? litros : '';
-      obj.preco_outro = outro > 0 ? outro : '';
-      obj.tanque_cheio = f.tanque_cheio.checked;
-      obj.reserva = f.reserva.checked;
-      obj.status = f.status.value;
-      obj.obs = f.obs.value.trim();
-      Store.salvarAbastecimento(obj);
-      if (preco > 0 && !a) { e.ultimosPrecos[obj.combustivel] = preco; Store.salvar(true); }
-      if (a) { aviso('Abastecimento atualizado.'); edicao.abastecer = null; location.hash = 'historico'; }
-      else { aviso('Abastecimento salvo. Agora zere o trip no painel.'); location.hash = 'trecho'; }
-    });
-
-    var ex = $('#excluir-ab');
-    if (ex) ex.addEventListener('click', function () {
-      if (!confirm('Excluir este abastecimento? Os trechos dele passam para o tanque anterior. Na planilha ele fica marcado como excluído.')) return;
-      Store.excluirRegistro('Abastecimentos', a.id);
-      edicao.abastecer = null;
-      aviso('Abastecimento excluído.');
-      location.hash = 'historico';
-    });
-  };
-
-  /* ================================================================
    * HISTÓRICO
    * ================================================================ */
   render.historico = function () {
-    var abs = abastecimentosOrdenados();
     var trs = trechosOrdenados();
     var tela = $('#tela-historico');
-    if (!abs.length && !trs.length) {
-      tela.innerHTML = '<h1>Histórico</h1><div class="vazio-estado"><p>Nenhum registro ainda. Comece registrando o abastecimento atual do carro.</p>' +
-        '<button class="botao" type="button" data-ir="abastecer">Registrar abastecimento</button></div>';
+    if (!trs.length) {
+      tela.innerHTML = '<h1>Histórico</h1><div class="vazio-estado"><p>Nenhum trecho registrado ainda.</p>' +
+        '<button class="botao" type="button" data-ir="trecho">Registrar trecho</button></div>';
       return;
     }
-    var porTanque = {};
-    trs.forEach(function (t) { (porTanque[t.abastecimento_id || ''] = porTanque[t.abastecimento_id || ''] || []).push(t); });
-    var html = '<h1>Histórico</h1>';
-    abs.forEach(function (a) {
-      var lista = porTanque[a.id] || [];
-      var km = lista.reduce(function (s, t) { return s + Calc.num(t.km); }, 0);
-      var det = [dataCurta(a.data)];
-      if (a.preco_litro) det.push(reais(a.preco_litro) + '/L');
-      if (a.litros) det.push(fmt(a.litros, 1) + ' L');
-      det.push(fmt(km, 0) + ' km rodados');
-      var st = a.status === 'transicao' ? '<span class="tag">mistura, fora do cálculo</span>' : a.status === 'excluido' ? '<span class="tag">fora do cálculo</span>' : '';
-      html += '<article class="tanque"><button type="button" class="tanque-cab" data-comb="' + esc(a.combustivel) + '" data-editar-ab="' + esc(a.id) + '">' +
-        '<div><strong>' + esc(a.combustivel) + '</strong> ' + st + '<small>' + det.join(', ') + '</small></div><span class="nota">Editar</span></button>' +
-        lista.map(function (t) { return linhaTrecho(t, a.status !== 'puro'); }).join('') +
-        '</article>';
+    var meses = [], porMes = {};
+    trs.forEach(function (t) {
+      var k = String(t.data).slice(0, 7);
+      if (!porMes[k]) { porMes[k] = []; meses.push(k); }
+      porMes[k].push(t);
     });
-    if (porTanque['']) {
-      html += '<article class="tanque"><div class="tanque-cab" style="cursor:default"><div><strong>Sem abastecimento</strong><small>Trechos anteriores ao primeiro abastecimento registrado (fora do cálculo).</small></div></div>' +
-        porTanque[''].map(function (t) { return linhaTrecho(t, true); }).join('') + '</article>';
-    }
+    var html = '<h1>Histórico</h1>';
+    meses.forEach(function (k) {
+      var d = new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1);
+      var nome = d.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+      var km = porMes[k].reduce(function (s, t) { return s + Calc.num(t.km); }, 0);
+      html += '<article class="mes"><h2 class="mes-cab">' + nome.charAt(0).toUpperCase() + nome.slice(1) +
+        ' <small>' + porMes[k].length + ' trechos, ' + fmt(km, 0) + ' km</small></h2>' +
+        porMes[k].map(linhaTrecho).join('') + '</article>';
+    });
     tela.innerHTML = html;
 
-    $$('[data-editar-ab]', tela).forEach(function (b) {
-      b.addEventListener('click', function () { edicao.abastecer = b.dataset.editarAb; location.hash = 'abastecer'; });
-    });
     $$('[data-editar-tr]', tela).forEach(function (b) {
       b.addEventListener('click', function () { edicao.trecho = b.dataset.editarTr; location.hash = 'trecho'; });
     });
@@ -491,15 +325,14 @@
     });
   };
 
-  function linhaTrecho(t, tanqueFora) {
-    var fora = tanqueFora || t.incluir === false;
-    var desc = [dataCurta(t.data), fmt(t.km, 1) + ' km'];
+  function linhaTrecho(t) {
+    var desc = [t.combustivel || 'sem combustível', dataCurta(t.data), fmt(t.km, 1) + ' km'];
     if (t.rota) desc.push(t.rota);
-    return '<div class="trecho' + (fora ? ' fora' : '') + '">' +
+    return '<div class="trecho' + (t.incluir === false ? ' fora' : '') + '" data-comb="' + esc(t.combustivel) + '">' +
       '<span class="forma ' + (t.tipo === 'Estrada' ? 'estrada' : 'cidade') + '" title="' + esc(t.tipo) + '"></span>' +
       '<button type="button" class="trecho-info" data-editar-tr="' + esc(t.id) + '"><span>' + esc(t.tipo) + '</span><small>' + esc(desc.join(', ')) + '</small></button>' +
       '<span class="trecho-kml">' + fmt(t.km_l, 1) + ' <small>km/L</small></span>' +
-      '<input type="checkbox" aria-label="Incluir no cálculo" title="Incluir no cálculo" data-incluir="' + esc(t.id) + '"' + (t.incluir !== false ? ' checked' : '') + (tanqueFora ? ' disabled' : '') + '>' +
+      '<input type="checkbox" aria-label="Incluir no cálculo" title="Incluir no cálculo" data-incluir="' + esc(t.id) + '"' + (t.incluir !== false ? ' checked' : '') + '>' +
     '</div>';
   }
 
@@ -512,30 +345,27 @@
   render.numeros = function () {
     var e = estado();
     var desde = periodo === '12' ? Date.now() - 365 * 864e5 : periodo === '6' ? Date.now() - 182 * 864e5 : null;
-    var todos = Calc.trechosValidos(e.trechos, e.abastecimentos);
-    var validos = desde ? todos.filter(function (t) { return Calc.parseData(t.data) >= desde; }) : todos;
+    var validos = Calc.trechosValidos(e.trechos, { desde: desde });
     var m = Calc.matriz(validos);
     var r = Calc.razoes(m, e.config);
-    var tcc = Calc.trechosComCombustivel(e.trechos, e.abastecimentos);
-    var s = Calc.perfilEstrada(tcc);
-    var k = Calc.kmLEstimados(m, r);
-    var R = Calc.razaoCombinada(r, k, s);
     var tela = $('#tela-numeros');
 
     var html = '<h1>Números do seu carro</h1>' +
       '<div class="segmentos" role="radiogroup" aria-label="Período">' +
-        seg('periodo', 'tudo', 'Tudo', '', periodo) + seg('periodo', '12', '12 meses', '', periodo) + seg('periodo', '6', '6 meses', '', periodo) +
+        seg('periodo', 'tudo', 'Tudo', periodo) + seg('periodo', '12', '12 meses', periodo) + seg('periodo', '6', '6 meses', periodo) +
       '</div>';
 
     if (!validos.length) {
-      html += '<div class="vazio-estado"><p>Ainda não há trechos válidos neste período. Os números aparecem assim que você registrar trechos com tanques de um só combustível.</p>' +
+      html += '<div class="vazio-estado"><p>Ainda não há trechos neste período. Os números aparecem assim que você registrar trechos.</p>' +
         '<button class="botao" type="button" data-ir="trecho">Registrar trecho</button></div>';
       tela.innerHTML = html; ligarPeriodo(tela); return;
     }
 
-    html += '<div class="bloco"><p class="nota" style="margin:0">Etanol compensa se custar até</p>' +
-      '<p class="razao-destaque">' + pct(R, 1) + '</p>' +
-      '<p class="nota">do preço da gasolina, no seu uso habitual (' + pct(s) + ' dos km em estrada).' +
+    html += '<div class="bloco"><p class="nota" style="margin:0 0 6px">Etanol compensa se custar até</p>' +
+      '<div class="limites grandes">' +
+        '<div><span>na estrada</span><b>' + pct(r.Estrada.R, 1) + '</b></div>' +
+        '<div><span>na cidade</span><b>' + pct(r.Cidade.R, 1) + '</b></div>' +
+      '</div><p class="nota" style="margin:6px 0 0">do preço da gasolina.' +
       (Calc.confianca(r) !== 'alta' ? ' Ainda faltam medições para alguns grupos, veja abaixo.' : '') + '</p></div>';
 
     html += '<h2>Rendimento médio (km/L)</h2><div class="bloco"><table class="matriz"><thead><tr><th>Uso</th><th>Gasolina</th><th>Etanol</th><th>Etanol ÷ gasolina</th></tr></thead><tbody>' +
@@ -547,7 +377,6 @@
       '</tbody></table>' +
       '<p class="nota" style="margin-top:10px">Médias ponderadas pela distância. Grupos com menos de ' + e.config.minTrechos + ' trechos ou ' + fmt(e.config.minKm, 0) + ' km ainda não são usados como referência.</p></div>';
 
-    // rotas
     var rotas = {};
     validos.forEach(function (t) { if (t.rota) rotas[t.rota] = true; });
     var nomesRotas = Object.keys(rotas);
@@ -561,22 +390,16 @@
       }).join('') + '</div>';
     }
 
-    // gráfico
     html += '<h2>km/L por trecho</h2><div class="bloco">' + grafico(validos, m) +
       '<p style="margin:10px 0 0"><button type="button" class="botao secundario" id="alternar-tabela">' + (mostrarTabela ? 'Esconder tabela' : 'Ver como tabela') + '</button></p>' +
       (mostrarTabela ? tabelaTrechos(validos) : '') + '</div>';
 
-    // gastos
-    var kG = Calc.kmLCombinado(k.Gasolina.Estrada, k.Gasolina.Cidade, s);
-    var kE = Calc.kmLCombinado(k.Etanol.Estrada, k.Etanol.Cidade, s);
-    var absPeriodo = e.abastecimentos.filter(function (a) { return !desde || Calc.parseData(a.data) >= desde; });
-    var gs = Calc.gastos(absPeriodo, { Gasolina: kG, Etanol: kE });
     var kmTot = validos.reduce(function (acc, t) { return acc + t.km; }, 0);
-    html += '<h2>Uso e gastos</h2><div class="bloco linhas">' +
+    var kmEst = validos.reduce(function (acc, t) { return acc + (t.tipo === 'Estrada' ? t.km : 0); }, 0);
+    html += '<h2>Uso</h2><div class="bloco linhas">' +
       '<div class="linha"><span>Km medidos</span><b>' + fmt(kmTot, 0) + ' km</b></div>' +
-      '<div class="linha"><span>Uso em estrada</span><b>' + pct(s) + '</b></div>' +
-      '<div class="linha"><span>Gasto registrado</span><b>' + reais(gs.total) + '</b></div>' +
-      (gs.nEconomia ? '<div class="linha"><span>Economia estimada pelas escolhas<br><small class="nota">' + gs.nEconomia + ' abastecimentos com o preço do outro combustível anotado</small></span><b>' + reais(gs.economia) + '</b></div>' : '') +
+      '<div class="linha"><span>Em estrada</span><b>' + fmt(kmEst, 0) + ' km (' + pct(kmTot ? kmEst / kmTot : 0) + ')</b></div>' +
+      '<div class="linha"><span>Na cidade</span><b>' + fmt(kmTot - kmEst, 0) + ' km (' + pct(kmTot ? 1 - kmEst / kmTot : 0) + ')</b></div>' +
       '</div>';
 
     tela.innerHTML = html;
@@ -623,7 +446,6 @@
     var d0 = new Date(x0), d1 = new Date(x1);
     svg += '<text x="' + ml + '" y="' + (H - 8) + '">' + d0.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + '</text>' +
       '<text x="' + (W - mr) + '" y="' + (H - 8) + '" text-anchor="end">' + d1.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + '</text>';
-    // linhas de média por grupo
     ['Gasolina', 'Etanol'].forEach(function (c) {
       ['Estrada', 'Cidade'].forEach(function (tp) {
         var g = m[c][tp];
@@ -686,10 +508,7 @@
       '<h1>Configurações</h1>' +
       '<form id="form-cfg" class="bloco" novalidate>' +
         '<label class="campo"><span>Nome do carro</span><input type="text" name="veiculo" value="' + esc(c.veiculo) + '"></label>' +
-        '<div class="duas">' +
-          '<label class="campo"><span>Tanque (litros)</span><input name="tanqueL" inputmode="decimal" value="' + esc(valorNum(c.tanqueL)) + '"></label>' +
-          '<label class="campo"><span>Margem de empate (%)</span><input name="tolerancia" inputmode="decimal" value="' + esc(valorNum(Math.round(c.tolerancia * 1000) / 10)) + '"></label>' +
-        '</div>' +
+        '<label class="campo"><span>Margem de empate (%)</span><input name="tolerancia" inputmode="decimal" value="' + esc(valorNum(Math.round(c.tolerancia * 1000) / 10)) + '"></label>' +
         '<p class="nota">Dentro da margem de empate, a recomendação é "tanto faz".</p>' +
         '<div class="duas">' +
           '<label class="campo"><span>Mínimo de trechos</span><input name="minTrechos" inputmode="numeric" value="' + esc(c.minTrechos) + '"></label>' +
@@ -727,7 +546,6 @@
 
       '<h2>Cópia em arquivo</h2><div class="bloco">' +
         '<button class="botao secundario" type="button" id="exp-trechos">Baixar trechos (CSV)</button>' +
-        '<button class="botao secundario" type="button" id="exp-abast">Baixar abastecimentos (CSV)</button>' +
         '<button class="botao secundario" type="button" id="exp-json">Baixar backup completo (JSON)</button>' +
         '<label class="botao secundario" style="margin-top:10px">Importar backup (JSON)<input type="file" id="imp-json" accept="application/json,.json" hidden></label>' +
       '</div>' +
@@ -740,10 +558,9 @@
     var f = $('#form-cfg');
     f.addEventListener('submit', function (ev) {
       ev.preventDefault();
-      var tanque = numCampo(f.tanqueL), tol = numCampo(f.tolerancia), mt = numCampo(f.minTrechos), mk = numCampo(f.minKm);
+      var tol = numCampo(f.tolerancia), mt = numCampo(f.minTrechos), mk = numCampo(f.minKm);
       Store.salvarConfig({
         veiculo: f.veiculo.value.trim() || 'Meu carro',
-        tanqueL: tanque > 0 ? tanque : c.tanqueL,
         tolerancia: tol >= 0 && tol < 50 ? tol / 100 : c.tolerancia,
         minTrechos: mt >= 1 ? Math.round(mt) : c.minTrechos,
         minKm: mk >= 0 ? Math.round(mk) : c.minKm
@@ -777,6 +594,7 @@
       e.sync.url = $('#sync-url').value.trim();
       e.sync.chave = $('#sync-chave').value.trim();
       e.sync.ultimoErro = '';
+      e.sync.versaoPlanilha = 0;
       Store.salvar(true);
     }
     $('#sync-salvar').addEventListener('click', async function () {
@@ -785,12 +603,12 @@
       $('#cfg-sync-status').textContent = 'Testando…';
       try {
         var d = await Sync.testar();
-        var n = (d.abas.Trechos || []).length + (d.abas.Abastecimentos || []).length;
-        var local = e.trechos.length + e.abastecimentos.length;
-        $('#cfg-sync-status').textContent = 'Conectado. A planilha tem ' + n + ' registros.';
-        if (n === 0 && local > 0 && confirm('A planilha está vazia e este celular tem ' + local + ' registros. Enviar tudo para a planilha agora?')) {
+        var n = (d.abas.Trechos || []).length;
+        var local = e.trechos.length;
+        $('#cfg-sync-status').textContent = 'Conectado. A planilha tem ' + n + ' trechos.';
+        if (n === 0 && local > 0 && confirm('A planilha está vazia e este celular tem ' + local + ' trechos. Enviar tudo para a planilha agora?')) {
           Store.enfileirarTudo(); Sync.enviar();
-        } else if (n > 0 && local === 0 && confirm('A planilha tem ' + n + ' registros e este celular está vazio. Restaurar os dados da planilha agora?')) {
+        } else if (n > 0 && local === 0 && confirm('A planilha tem ' + n + ' trechos e este celular está vazio. Restaurar os dados da planilha agora?')) {
           await Sync.restaurar(); aviso('Dados restaurados da planilha.'); render.config();
         } else { Sync.enviar(); }
       } catch (err) {
@@ -818,7 +636,6 @@
 
     var hoje = Store.agora().slice(0, 10);
     $('#exp-trechos').addEventListener('click', function () { baixar('trechos-' + hoje + '.csv', Store.csv('Trechos'), 'text/csv;charset=utf-8'); });
-    $('#exp-abast').addEventListener('click', function () { baixar('abastecimentos-' + hoje + '.csv', Store.csv('Abastecimentos'), 'text/csv;charset=utf-8'); });
     $('#exp-json').addEventListener('click', function () { baixar('etanol-ou-gasolina-' + hoje + '.json', Store.backupJSON(), 'application/json'); });
     $('#imp-json').addEventListener('change', function () {
       var arq = this.files[0];
@@ -838,7 +655,7 @@
   /* ---------------- início ---------------- */
   Store.carregar();
   var e0 = estado();
-  if (!e0.rotas.length && !e0.trechos.length && !e0.abastecimentos.length && !e0.config.rotaPadrao) {
+  if (!e0.rotas.length && !e0.trechos.length && !e0.config.rotaPadrao) {
     Store.salvarRota({ nome: 'Trajeto 90 km', km_aprox: 90, excluido: false });
     Store.salvarConfig({ rotaPadrao: 'Trajeto 90 km' });
     e0.fila = [];             // não envia o exemplo até haver planilha configurada

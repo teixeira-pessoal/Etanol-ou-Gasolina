@@ -1,35 +1,37 @@
 /**
- * Etanol ou Gasolina? — base de dados na planilha Google.
+ * Etanol ou Gasolina? — base de dados na planilha Google (versão 2).
  * Cole este arquivo em Extensões › Apps Script da sua planilha. Veja INSTALACAO.md.
  */
 
 // 1) TROQUE pela sua chave secreta (a mesma que você vai digitar no app).
 const CHAVE = 'TROQUE-ESTA-CHAVE';
 
+const VERSAO = 2;
+
 // Colunas de cada aba — mantenha igual a js/storage.js
 const ABAS = {
-  Abastecimentos: ['id', 'data', 'combustivel', 'preco_litro', 'litros', 'preco_outro', 'tanque_cheio',
-    'reserva', 'status', 'obs', 'atualizado_em', 'excluido'],
-  Trechos: ['id', 'abastecimento_id', 'data', 'tipo', 'rota', 'km', 'km_l', 'odometro', 'incluir', 'obs',
+  Trechos: ['id', 'data', 'combustivel', 'tipo', 'rota', 'km', 'km_l', 'odometro', 'incluir', 'obs',
     'atualizado_em', 'excluido'],
   Rotas: ['id', 'nome', 'km_aprox', 'atualizado_em', 'excluido'],
   Config: ['chave', 'valor'],
 };
-const CHAVE_REGISTRO = { Abastecimentos: 'id', Trechos: 'id', Rotas: 'id', Config: 'chave' };
+const CHAVE_REGISTRO = { Trechos: 'id', Rotas: 'id', Config: 'chave' };
 
 /* ------------------------------------------------------------------ */
-/* Rode esta função uma vez pelo editor (botão Executar).               */
+/* Rode esta função pelo editor (botão Executar) ao instalar e sempre  */
+/* que colar uma versão nova deste script. Ela não apaga seus dados.   */
 /* ------------------------------------------------------------------ */
 function setup() {
   if (CHAVE === 'TROQUE-ESTA-CHAVE') throw new Error('Troque a CHAVE no topo do script antes de rodar o setup.');
   const ss = SpreadsheetApp.getActive();
+  migrarV1_(ss);
   Object.keys(ABAS).forEach(function (nome) {
     const sh = ss.getSheetByName(nome) || ss.insertSheet(nome);
     const cols = ABAS[nome];
     sh.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight('bold');
     sh.setFrozenRows(1);
   });
-  colunasAuxiliaresTrechos_(ss.getSheetByName('Trechos'));
+  colunaLitros_(ss.getSheetByName('Trechos'));
   criarResumo_(ss);
   const padrao = ss.getSheetByName('Página1') || ss.getSheetByName('Sheet1');
   if (padrao && padrao.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(padrao);
@@ -43,8 +45,11 @@ function doGet(e) {
     const ss = SpreadsheetApp.getActive();
     const tz = ss.getSpreadsheetTimeZone();
     const abas = {};
-    Object.keys(ABAS).forEach(function (nome) { abas[nome] = lerAba_(ss.getSheetByName(nome), ABAS[nome], tz); });
-    return json_({ ok: true, abas: abas });
+    Object.keys(ABAS).forEach(function (nome) {
+      const sh = ss.getSheetByName(nome);
+      abas[nome] = sh ? lerAba_(sh, ABAS[nome].length, tz) : [];
+    });
+    return json_({ ok: true, versao: VERSAO, abas: abas });
   } catch (err) {
     return json_({ ok: false, erro: String(err.message || err) });
   }
@@ -55,6 +60,7 @@ function doPost(e) {
   try {
     const corpo = JSON.parse(e.postData.contents);
     autenticar_(corpo.chave);
+    if (corpo.versao !== VERSAO) throw new Error('O app está desatualizado. Feche e abra o app de novo para carregar a versão nova.');
     lock.waitLock(20000);
     const ss = SpreadsheetApp.getActive();
     const porAba = {};
@@ -64,7 +70,7 @@ function doPost(e) {
     });
     let n = 0;
     Object.keys(porAba).forEach(function (nome) { n += gravarLinhas_(ss.getSheetByName(nome), nome, porAba[nome]); });
-    return json_({ ok: true, gravados: n });
+    return json_({ ok: true, versao: VERSAO, gravados: n });
   } catch (err) {
     return json_({ ok: false, erro: String(err.message || err) });
   } finally {
@@ -82,7 +88,9 @@ function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Última linha com id preenchido (as colunas automáticas não contam). */
+function ehData_(v) { return Object.prototype.toString.call(v) === '[object Date]'; }
+
+/** Última linha com id preenchido (a coluna automática não conta). */
 function ultimaLinha_(sh) {
   const n = sh.getLastRow();
   if (n < 2) return 1;
@@ -117,70 +125,91 @@ function gravarLinhas_(sh, nome, linhas) {
   return linhas.length;
 }
 
-function lerAba_(sh, cols, tz) {
+/** Lê a aba como objetos, usando o cabeçalho da própria aba. */
+function lerAba_(sh, nCols, tz) {
   const ult = ultimaLinha_(sh);
   if (ult < 2) return [];
-  const cab = sh.getRange(1, 1, 1, cols.length).getValues()[0];
-  return sh.getRange(2, 1, ult - 1, cols.length).getValues()
+  const cab = sh.getRange(1, 1, 1, nCols).getValues()[0];
+  return sh.getRange(2, 1, ult - 1, nCols).getValues()
     .filter(function (r) { return r[0] !== ''; })
     .map(function (r) {
       const o = {};
       cab.forEach(function (c, i) {
         let v = r[i];
-        if (Object.prototype.toString.call(v) === '[object Date]') v = Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm');
+        if (tz && ehData_(v)) v = Utilities.formatDate(v, tz, 'yyyy-MM-dd HH:mm');
         o[c] = v;
       });
       return o;
     });
 }
 
-function letra_(nome, col) {
-  let n = ABAS[nome].indexOf(col) + 1, s = '';
+function letra_(n) {
+  let s = '';
   while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
   return s;
 }
+function col_(nome, c) { return letra_(ABAS[nome].indexOf(c) + 1); }
 
-/** Colunas calculadas à direita da aba Trechos: combustível do tanque, se entra no cálculo e litros estimados. */
-function colunasAuxiliaresTrechos_(sh) {
-  const T = function (c) { return letra_('Trechos', c); };
-  const A = function (c) { return letra_('Abastecimentos', c); };
+/**
+ * Versão 1 tinha a aba Abastecimentos e, em Trechos, a coluna abastecimento_id.
+ * Reescreve Trechos no formato novo (combustível no próprio trecho) e guarda a aba antiga renomeada.
+ */
+function migrarV1_(ss) {
+  const sh = ss.getSheetByName('Trechos');
+  if (!sh || sh.getLastRow() < 1) return;
+  const cabAntigo = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0];
+  if (cabAntigo.indexOf('abastecimento_id') < 0) return;
+
+  const abSh = ss.getSheetByName('Abastecimentos');
+  const tanques = {};
+  if (abSh) {
+    const cabA = abSh.getRange(1, 1, 1, abSh.getLastColumn()).getValues()[0];
+    lerAba_(abSh, cabA.length, null).forEach(function (a) { tanques[String(a.id)] = a; });
+  }
+  const antigos = lerAba_(sh, cabAntigo.length, null);
+  const novos = antigos.map(function (t) {
+    const a = tanques[String(t.abastecimento_id)];
+    const foraDoCalculo = !a || a.excluido === 'SIM' || (a.status && a.status !== 'puro');
+    const n = {};
+    ABAS.Trechos.forEach(function (c) { n[c] = t[c] === undefined ? '' : t[c]; });
+    n.combustivel = a ? a.combustivel : '';
+    if (foraDoCalculo) n.incluir = 'NAO';
+    return ABAS.Trechos.map(function (c) { return n[c]; });
+  });
+
+  sh.clear();
+  sh.getRange(1, 1, 1, ABAS.Trechos.length).setValues([ABAS.Trechos]);
+  if (novos.length) sh.getRange(2, 1, novos.length, ABAS.Trechos.length).setValues(novos);
+  if (abSh) abSh.setName('Abastecimentos (antigo)');
+}
+
+/** Coluna calculada à direita de Trechos: litros estimados (km ÷ km/L). */
+function colunaLitros_(sh) {
   const base = ABAS.Trechos.length;
-  const look = function (col, padrao) {
-    return 'IFERROR(VLOOKUP(' + T('abastecimento_id') + '2:' + T('abastecimento_id') + ',{Abastecimentos!A2:A,Abastecimentos!' +
-      A(col) + '2:' + A(col) + '},2,FALSE),"' + padrao + '")';
-  };
-  const id = 'A2:A';
-  sh.getRange(1, base + 1).setFormula('={"combustivel (auto)";ARRAYFORMULA(IF(' + id + '="","",' + look('combustivel', '') + '))}');
-  sh.getRange(1, base + 2).setFormula('={"valido (auto)";ARRAYFORMULA(IF(' + id + '="","",IF((' +
-    T('incluir') + '2:' + T('incluir') + '="SIM")*(' + T('excluido') + '2:' + T('excluido') + '<>"SIM")*(' +
-    look('status', '') + '="puro")*(' + look('excluido', 'SIM') + '<>"SIM"),"SIM","NAO")))}');
-  sh.getRange(1, base + 3).setFormula('={"litros_est (auto)";ARRAYFORMULA(IF(' + id + '="","",IFERROR(' +
-    T('km') + '2:' + T('km') + '/' + T('km_l') + '2:' + T('km_l') + ',"")))}');
-  sh.getRange(1, base + 1, 1, 3).setFontWeight('bold').setFontColor('#5d6b78');
+  const km = col_('Trechos', 'km'), kml = col_('Trechos', 'km_l');
+  sh.getRange(1, base + 1, 1, 3).clearContent();   // limpa colunas automáticas da versão 1
+  sh.getRange(1, base + 1).setFormula('={"litros_est (auto)";ARRAYFORMULA(IF(A2:A="","",IFERROR(' +
+    km + '2:' + km + '/' + kml + '2:' + kml + ',"")))}');
+  sh.getRange(1, base + 1).setFontWeight('bold').setFontColor('#5d6b78');
 }
 
 /** Aba Resumo: matriz combustível × tipo de uso só com fórmulas. */
 function criarResumo_(ss) {
   const sh = ss.getSheetByName('Resumo') || ss.insertSheet('Resumo', 0);
   sh.clear();
-  const base = ABAS.Trechos.length;
-  const col = function (n) { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
-  const COMB = 'Trechos!' + col(base + 1) + ':' + col(base + 1);
-  const VAL = 'Trechos!' + col(base + 2) + ':' + col(base + 2);
-  const LIT = 'Trechos!' + col(base + 3) + ':' + col(base + 3);
-  const TIPO = 'Trechos!' + letra_('Trechos', 'tipo') + ':' + letra_('Trechos', 'tipo');
-  const KM = 'Trechos!' + letra_('Trechos', 'km') + ':' + letra_('Trechos', 'km');
-  const EXC = 'Trechos!' + letra_('Trechos', 'excluido') + ':' + letra_('Trechos', 'excluido');
+  const T = function (c) { const l = col_('Trechos', c); return 'Trechos!' + l + ':' + l; };
+  const LIT = 'Trechos!' + letra_(ABAS.Trechos.length + 1) + ':' + letra_(ABAS.Trechos.length + 1);
+  const VALIDO = T('incluir') + ',"SIM",' + T('excluido') + ',"<>SIM"';
 
   sh.getRange('A1').setValue('Resumo calculado automaticamente (não edite esta aba)').setFontWeight('bold');
   sh.getRange('A3:F3').setValues([['Combustível', 'Tipo de uso', 'Trechos', 'km', 'Litros estimados', 'km/L']]).setFontWeight('bold');
   const grupos = [['Gasolina', 'Estrada'], ['Gasolina', 'Cidade'], ['Etanol', 'Estrada'], ['Etanol', 'Cidade']];
   grupos.forEach(function (g, i) {
     const r = 4 + i;
-    const crit = COMB + ',A' + r + ',' + TIPO + ',B' + r + ',' + VAL + ',"SIM"';
+    const crit = T('combustivel') + ',A' + r + ',' + T('tipo') + ',B' + r + ',' + VALIDO;
     sh.getRange(r, 1, 1, 2).setValues([g]);
     sh.getRange(r, 3).setFormula('=COUNTIFS(' + crit + ')');
-    sh.getRange(r, 4).setFormula('=SUMIFS(' + KM + ',' + crit + ')');
+    sh.getRange(r, 4).setFormula('=SUMIFS(' + T('km') + ',' + crit + ')');
     sh.getRange(r, 5).setFormula('=SUMIFS(' + LIT + ',' + crit + ')');
     sh.getRange(r, 6).setFormula('=IFERROR(D' + r + '/E' + r + ',"")');
   });
@@ -192,14 +221,9 @@ function criarResumo_(ss) {
   sh.getRange('B11').setFormula('=IFERROR(F6/F4,"")');
   sh.getRange('A12').setValue('Cidade');
   sh.getRange('B12').setFormula('=IFERROR(F7/F5,"")');
-  sh.getRange('A13').setValue('Perfil de uso (% km em estrada)');
-  sh.getRange('B13').setFormula('=IFERROR(SUMIFS(' + KM + ',' + TIPO + ',"Estrada",' + EXC + ',"<>SIM")/SUMIFS(' + KM + ',' + EXC + ',"<>SIM"),"")');
-  sh.getRange('A14').setValue('Combinada pelo perfil');
-  sh.getRange('B14').setFormula('=IFERROR((1/(B13/F6+(1-B13)/F7))/(1/(B13/F4+(1-B13)/F5)),"")');
-  sh.getRange('C11').setFormula('=IF(B11="","",TEXT(B11,"0%")&" — na estrada, etanol compensa se custar até isso da gasolina")');
-  sh.getRange('C12').setFormula('=IF(B12="","",TEXT(B12,"0%")&" — na cidade")');
-  sh.getRange('C14').setFormula('=IF(B14="","",TEXT(B14,"0%")&" — para o seu uso habitual")');
-  sh.getRange('B11:B14').setNumberFormat('0.0%');
+  sh.getRange('C11').setFormula('=IF(B11="","","Na estrada, etanol compensa se custar até "&TEXT(B11,"0.0%")&" da gasolina")');
+  sh.getRange('C12').setFormula('=IF(B12="","","Na cidade, etanol compensa se custar até "&TEXT(B12,"0.0%")&" da gasolina")');
+  sh.getRange('B11:B12').setNumberFormat('0.0%');
   sh.setColumnWidth(1, 230);
   sh.autoResizeColumns(2, 5);
 }

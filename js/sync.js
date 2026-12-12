@@ -48,13 +48,27 @@
     return dados;
   }
 
+  var VERSAO_SCRIPT = 2;
+  var MSG_SCRIPT_ANTIGO = 'O script da planilha é da versão antiga. Cole o Code.gs novo, rode setup e implante uma nova versão (veja INSTALACAO.md).';
+
+  /** GET que confere se o script da planilha já é da versão atual. */
+  async function lerPlanilha() {
+    var d = await chamar('GET');
+    var s = Store.get().sync;
+    s.versaoPlanilha = d.versao || 1;
+    Store.salvar(true);
+    if (s.versaoPlanilha < VERSAO_SCRIPT) throw new Error(MSG_SCRIPT_ANTIGO);
+    return d;
+  }
+
   async function enviar() {
     if (enviando || !configurado() || !pendentes() || !navigator.onLine) { avisar(); return; }
     enviando = true; avisar();
     var e = Store.get();
     var lote = e.fila.slice(0, 200);
     try {
-      await chamar('POST', { acao: 'gravar', itens: lote.map(function (it) { return { aba: it.aba, linha: it.linha }; }) });
+      if ((e.sync.versaoPlanilha || 0) < VERSAO_SCRIPT) await lerPlanilha();
+      await chamar('POST', { acao: 'gravar', versao: VERSAO_SCRIPT, itens: lote.map(function (it) { return { aba: it.aba, linha: it.linha }; }) });
       var seqs = lote.map(function (it) { return it.seq; });
       e.fila = e.fila.filter(function (it) { return seqs.indexOf(it.seq) < 0; });
       e.sync.ultimoOk = Store.agora();
@@ -75,12 +89,11 @@
   }
 
   async function testar() {
-    var d = await chamar('GET');
-    return d;
+    return lerPlanilha();
   }
 
   async function restaurar() {
-    var d = await chamar('GET');
+    var d = await lerPlanilha();
     Store.restaurar(d.abas || {});
     Store.get().sync.ultimoOk = Store.agora();
     Store.salvar(true);
